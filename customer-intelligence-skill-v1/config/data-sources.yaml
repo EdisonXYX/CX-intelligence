@@ -1,0 +1,130 @@
+# =============================================================================
+# Customer Intelligence — Data Source Configuration
+# =============================================================================
+# THIS IS THE ONLY FILE TO EDIT WHEN INPUT FIELDS CHANGE.
+#
+# Every analysis in this skill runs against a small CANONICAL schema, never
+# against raw column names. This file maps each raw source's columns onto that
+# schema. Rename a column upstream → change one line here. Add a source →
+# add one block here. Nothing in SKILL.md, references/, or scripts/ needs to
+# change.
+#
+# Canonical roles (what the analyses actually use):
+#   record_id       unique row key                          (required)
+#   customer_id     client key WITHIN this source only      (optional; for repeat-client counts — never joined across sources)
+#   event_date      when the interaction happened           (required for any time-based question)
+#   verbatim        free text to analyze                    (required for themes / sentiment / summaries)
+#   theme_seed      pre-coded category, if the source has one (optional; seeds the taxonomy)
+#   theme_seed_detail  finer pre-coded reason               (optional)
+#   sentiment_label explicit satisfaction flag, if any      (optional; calibration ground truth)
+#   segments        list of dimensions users can drill down by (optional)
+#   metrics         numeric fields that correlate with sentiment/severity (optional)
+#   speaker_format  how multi-party text is laid out        (transcripts only)
+# =============================================================================
+
+skill_version: "0.3"
+
+# Client-side vocabulary — used in outputs so the skill speaks the bank's language
+organization: "CIBC"
+customer_noun: "client"
+
+# -----------------------------------------------------------------------------
+sources:
+
+  complaints:
+    display_name: "Complaints"
+    file_hint: "Complaints tab / export (80+ columns; only those below are used)"
+    record_id: OBJECT_ID
+    customer_id: ORIG_CIF_NUM
+    event_date: OPENDATE
+    event_date_secondary: CLOSED_DATE          # resolution date; used for resolution-time analysis
+    verbatim: DESCRIPTION
+    theme_seed: REASON_CAT                     # primary pre-coded taxonomy
+    theme_seed_detail: REASON
+    theme_seed_alt: CSE_CATEGORY               # Customer Service Excellence grouping
+    sentiment_label:
+      column: ISC
+      negative_values: ["DISSATISFIED"]        # everything else treated as non-negative
+    segments:
+      product_category: PRODUCT_CAT
+      product_name: PRODUCT_NAME
+      channel: CHANNEL
+      province: PROV
+      age_group: AGE_GROUP
+      status: STATUS                           # RESOLVED / OPEN
+    metrics:
+      escalated:        { column: ESCALATION_IND, type: yes_no,  meaning: "severity proxy" }
+      bank_error:       { column: CIBC_ERROR,     type: bool,    meaning: "root cause was the bank" }
+      days_to_resolve:  { column: DAYS_OPEN_TO_CLOSE, type: int, meaning: "resolution time; correlates with sentiment" }
+    notes: |
+      DESCRIPTION is written by staff about the client's complaint — it is a
+      paraphrase, not the client's own words. Quote it as "complaint narrative",
+      not as a client quote.
+
+  transcripts:
+    display_name: "Call transcripts"
+    file_hint: "Transcripts tab / Verint export (33 columns; only those below are used)"
+    record_id: Verint_Contact_ID
+    customer_id: ECIF
+    event_date: null                           # TODO — no date column in the minimum-required set.
+                                               # Add the call date column here before running any
+                                               # time-based question on transcripts.
+    verbatim: Conversational_transcript_comment
+    speaker_format:
+      style: labelled_turns                    # lines prefixed with speaker labels
+      customer_labels: ["CUSTOMER", "CLIENT"]
+      agent_labels: ["AGENT", "EMPLOYEE"]
+      analyze_speaker: customer                # sentiment is measured on the client's turns only
+    theme_seed:
+      column: Call_Reason
+      delimiter: ";"                           # multi-valued, e.g. "request_transfer_status;transfer"
+    segments:
+      line_of_business: Line_of_Business
+      lob_code: LOB
+      product_name: Product_Name
+    metrics:
+      call_length_s:      { column: Call_Length,          type: int, meaning: "duration; complexity/frustration proxy" }
+      hold_time_s:        { column: Total_Hold_Time,      type: int, meaning: "sentiment correlator" }
+      transfers:          { column: Number_of_Transfers,  type: int, meaning: "high values correlate with negative sentiment" }
+      client_talk_s:      { column: Client_Talk_Time,     type: int, meaning: "talk-ratio input" }
+      agent_talk_s:       { column: Employee_Talk_Time,   type: int, meaning: "talk-ratio input" }
+    notes: |
+      Transcripts are the only source with the client's actual words. They are
+      also the only source approved for sales-opportunity identification (P28).
+
+  surveys:
+    display_name: "Surveys"
+    file_hint: "Survey export — column list not yet confirmed"
+    record_id: null                            # TODO
+    customer_id: PARTY_NUMBER
+    event_date: null                           # TODO — survey response date
+    verbatim: null                             # TODO — open-text response column
+    theme_seed: null
+    sentiment_label: null                      # TODO — score column (NPS / CSAT) if present:
+                                               #   column: <name>
+                                               #   scale: [0, 10]   # or [1, 5]
+                                               #   negative_below: 7  # detractor threshold
+    segments: {}
+    metrics: {}
+    notes: |
+      Survey scores, when configured, are the best ground truth for calibrating
+      the text-based sentiment scorer — check agreement between the score and
+      the verbatim's inferred sentiment before trusting either.
+
+# -----------------------------------------------------------------------------
+# Source independence. Each source is analyzed on its own: no joins on customer_id
+# across sources, no blended counts. Results are reported per source (side by side
+# when the user asks about more than one). Set to true only if a governed
+# cross-source key is later approved.
+allow_cross_source_join: false
+
+# -----------------------------------------------------------------------------
+# Analysis defaults — tune here, not in the playbooks
+defaults:
+  lookback_days: 30                            # the "past xx days" default for emerging-theme questions
+  time_grain: month                            # month | quarter | week
+  top_n_themes: 10
+  min_support: 20                              # ignore themes / segment cells with fewer records than this
+  min_delta_pct: 15                            # below this %-change, don't call it a trend
+  quotes_per_theme: 3
+  sentiment_scale: [-1, 1]                     # continuous; buckets at -0.2 / +0.2

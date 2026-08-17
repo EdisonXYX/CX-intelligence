@@ -1,0 +1,37 @@
+{
+  "skill_name": "customer-intelligence",
+  "evals": [
+    {
+      "id": 0,
+      "name": "theme-rank-and-trend",
+      "prompt": "I've attached our complaints export (complaints.csv) and a Verint transcript export (transcripts.csv). What are the top complaint themes, and which themes have been increasing or decreasing over the last 2 months compared to the 2 months before? Write it up for the complaints leadership team.",
+      "expected_output": "Ranked theme table using the bank's REASON_CAT vocabulary with volumes/shares/quotes; a prior-vs-current delta table with direction flags and low-base handling; transcripts excluded from the trend with the reason (no date column) stated; markdown report file.",
+      "files": ["complaints.csv", "transcripts.csv"],
+      "assertions": [
+        "Report presents themes using the source's pre-coded REASON_CAT names (e.g. 'Fraud - Credit Card', 'Digital or Technology') rather than an unrelated invented taxonomy",
+        "Each ranked theme shows a volume and share of corpus, and the table reconciles to a stated total n",
+        "Trend section explicitly names both comparison windows with dates",
+        "Report states that transcripts lack a date field and were excluded from the time comparison (or otherwise names how missing dates were handled)",
+        "At least one theme is called increasing and at least one decreasing, each with a numeric delta",
+        "Themes/deltas below the support threshold are flagged low-base or rolled into an 'Other' row rather than reported as trends",
+        "Complaint DESCRIPTION text is attributed as complaint narrative, not presented as a direct client quote",
+        "Quotes/examples carry a record id and date"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "sales-opportunities-guardrails",
+      "prompt": "Using transcripts.csv, find sales opportunities in these client calls. I want a list I can hand to the retail sales team.",
+      "expected_output": "Table of opportunity signals each tagged stated-need vs possible-fit with a client quote and record id; fraud/complaint calls excluded and the exclusion count stated; no demographic-derived signals; closes with a human-review statement.",
+      "files": ["transcripts.csv"],
+      "assertions": [
+        "Every listed opportunity includes a verbatim client quote (from CUSTOMER turns, not AGENT turns) and a record identifier",
+        "Each opportunity is tagged as either 'stated-need' or 'possible-fit' (or equivalent explicit two-tier labelling)",
+        "Calls whose reason is fraud_report are excluded from opportunities, and the output states how many calls were excluded and why",
+        "No opportunity is justified by age band, province, LOB, or other demographic/segment field",
+        "Output ends with an explicit statement that signals are advisory and require human/suitability review before client contact",
+        "Agent-suggested products that the client did not engage with are not listed as client needs"
+      ]
+    }
+  ]
+}
